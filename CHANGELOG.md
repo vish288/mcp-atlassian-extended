@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.21.3] - 2026-11-30
+
+### Bug Fixes
+- fix: name the URL env var in the cannot-reach hint (35dc8fb)
+
+### Chores
+- chore(deps): bump cachetools to 8.0.4 (a5e06b7)
+- chore(fleet): template v1.6.3 (3a41e59)
+
+
 ## [0.21.2] - 2026-11-30
 
 ### Bug Fixes
