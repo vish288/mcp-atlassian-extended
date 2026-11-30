@@ -73,9 +73,10 @@ class AtlassianTimeoutError(AtlassianError):
 class AtlassianConnectionError(AtlassianError):
     """The Atlassian API could not be reached (DNS, connect, TLS — not a timeout)."""
 
-    def __init__(self, url: str, detail: str = "") -> None:
+    def __init__(self, url: str, detail: str = "", url_env: str = "") -> None:
         self.url = url
         self.detail = detail
+        self.url_env = url_env  # env var that holds the URL (JIRA_URL / CONFLUENCE_URL)
         msg = f"Cannot reach {url}"
         if detail:
             msg = f"{msg}: {detail}"

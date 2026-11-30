@@ -72,7 +72,7 @@ def _retry_delay(resp: httpx.Response) -> float | None:
     return None
 
 
-def _transport_error(exc: httpx.TransportError, unreachable_url: str) -> Exception:
+def _transport_error(exc: httpx.TransportError, unreachable_url: str, url_env: str) -> Exception:
     """Map a transport exception to the right expected error, shared by the
     request path and the streamed-download path.
 
@@ -82,14 +82,20 @@ def _transport_error(exc: httpx.TransportError, unreachable_url: str) -> Excepti
     error (as mcp-argocd/mcp-gitlab/mcp-coda do)."""
     safe = str(httpx.URL(unreachable_url).copy_with(username=None, password=None))
     if isinstance(exc, httpx.ConnectTimeout):
-        return AtlassianConnectionError(safe, str(exc))
+        return AtlassianConnectionError(safe, str(exc), url_env)
     if isinstance(exc, httpx.TimeoutException):
         return AtlassianTimeoutError(safe, str(exc))
-    return AtlassianConnectionError(safe, str(exc))
+    return AtlassianConnectionError(safe, str(exc), url_env)
 
 
 async def _send(
-    client: httpx.AsyncClient, method: str, path: str, *, unreachable_url: str, **kwargs: Any
+    client: httpx.AsyncClient,
+    method: str,
+    path: str,
+    *,
+    unreachable_url: str,
+    url_env: str,
+    **kwargs: Any,
 ) -> httpx.Response:
     """One send path with the R2 retry policy, shared by both product clients.
 
@@ -103,7 +109,7 @@ async def _send(
         try:
             resp = await client.request(method, path, **kwargs)
         except httpx.TransportError as e:
-            raise _transport_error(e, unreachable_url) from e
+            raise _transport_error(e, unreachable_url, url_env) from e
         if method == "GET" and attempt < _MAX_ATTEMPTS:
             delay = _retry_delay(resp)
             if delay is not None:

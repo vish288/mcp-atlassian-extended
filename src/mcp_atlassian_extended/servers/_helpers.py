@@ -211,8 +211,9 @@ def _err(error: Exception) -> dict[str, Any]:
             "JIRA_TIMEOUT / CONFLUENCE_TIMEOUT."
         )
     elif isinstance(error, AtlassianConnectionError):
+        url_env = error.url_env or "JIRA_URL / CONFLUENCE_URL"
         detail["hint"] = (
-            f"Cannot reach {error.url}. Check the product URL and network connectivity, then retry."
+            f"Cannot reach {error.url}. Check {url_env} and network connectivity, then retry."
         )
     elif isinstance(error, AtlassianApiError):
         detail["status_code"] = error.status_code
@@ -261,8 +262,8 @@ def _err(error: Exception) -> dict[str, Any]:
             url = ""
         target = f" {url}" if url else ""
         detail["hint"] = (
-            f"Cannot reach the Atlassian server{target}. Check the URL is correct and "
-            "the host is reachable (network, VPN, firewall), then retry."
+            f"Cannot reach the Atlassian server{target}. Check JIRA_URL / CONFLUENCE_URL is "
+            "correct and the host is reachable (network, VPN, firewall), then retry."
         )
 
     return detail

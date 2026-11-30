@@ -369,7 +369,24 @@ async def test_network_error_is_a_result(tool_client, caplog):
     assert result.structured_content is None
     assert "cannot reach" in parsed["hint"].lower()
     assert parsed["hint"].startswith("Cannot reach https://jira.example.com. ")
+    assert "JIRA_URL" in parsed["hint"]
+    assert "CONFLUENCE_URL" not in parsed["hint"]
     assert caplog.records == []
+
+
+async def test_confluence_network_error_hint_names_confluence_url(tool_client):
+    """The unreachable hint names the env var of the product the call targeted."""
+    client, router = tool_client
+    router.get(url__regex=r"https://confluence\.example\.com/.*").mock(
+        side_effect=httpx.ConnectError("connection refused")
+    )
+
+    result = await client.call_tool("confluence_list_calendars", {}, raise_on_error=False)
+    parsed = _body(result)
+
+    assert result.is_error is True
+    assert "CONFLUENCE_URL" in parsed["hint"]
+    assert "JIRA_URL" not in parsed["hint"]
 
 
 @pytest.mark.usefixtures("_cwd")

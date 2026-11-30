@@ -82,7 +82,12 @@ class ConfluenceExtendedClient:
 
     async def _get(self, path: str, params: Any = None) -> Any:
         resp = await _send(
-            self._client, "GET", path, unreachable_url=self.config.url, params=params
+            self._client,
+            "GET",
+            path,
+            unreachable_url=self.config.url,
+            url_env="CONFLUENCE_URL",
+            params=params,
         )
         # Only the Team Calendars namespace turns a 404 into "add-on not installed".
         not_found = TeamCalendarsUnavailableError if path.startswith(CALENDAR_API) else None

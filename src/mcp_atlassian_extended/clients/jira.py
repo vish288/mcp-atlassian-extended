@@ -101,7 +101,14 @@ class JiraExtendedClient:
         if content is not None:
             kwargs["content"] = content
 
-        resp = await _send(self._client, method, path, unreachable_url=self.config.url, **kwargs)
+        resp = await _send(
+            self._client,
+            method,
+            path,
+            unreachable_url=self.config.url,
+            url_env="JIRA_URL",
+            **kwargs,
+        )
         _raise_for_atlassian(resp)
         return _parse_json(resp)
 
@@ -190,6 +197,7 @@ class JiraExtendedClient:
             "POST",
             f"/rest/api/2/issue/{_seg(issue_key)}/attachments",
             unreachable_url=self.config.url,
+            url_env="JIRA_URL",
             files=files,
             headers={"X-Atlassian-Token": "no-check"},
         )
@@ -238,7 +246,7 @@ class JiraExtendedClient:
                         raise ValueError(msg)
                 return bytes(buf)
         except httpx.TransportError as e:
-            raise _transport_error(e, self.config.url) from e
+            raise _transport_error(e, self.config.url, "JIRA_URL") from e
 
     async def delete_attachment(self, attachment_id: str) -> None:
         await self.delete(f"/rest/api/2/attachment/{_seg(attachment_id)}")
