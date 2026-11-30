@@ -90,6 +90,23 @@ async def test_mcp_2026_07_28_mode():
         assert len(tools) == expected
 
 
+def test_capabilities_do_not_advertise_list_changed_or_subscribe():
+    """Lists are fixed at startup and there are no resource subscriptions, so the server
+    must not advertise ``listChanged``/``resources.subscribe``. fastmcp >= 4.2.5 turns
+    ``subscriptions/listen`` on by default, which flips all three to true; the
+    conformance ``sep-2575-server-sends-*-list-changed-on-subscription`` checks then fail.
+    Reads the server's own capabilities: the in-memory client reports none at 2026-07-28.
+    """
+    caps = mcp._mcp_server.get_capabilities(protocol_version="2026-07-28")
+    assert caps.tools is not None
+    assert caps.tools.list_changed is False
+    assert caps.prompts is not None
+    assert caps.prompts.list_changed is False
+    assert caps.resources is not None
+    assert caps.resources.subscribe is False
+    assert caps.resources.list_changed is False
+
+
 @pytest.mark.usefixtures("_configured")
 async def test_server_identity_and_cache_hints():
     """serverInfo reports the installed package version and the website (#156); list

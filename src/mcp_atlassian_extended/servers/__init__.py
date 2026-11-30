@@ -11,6 +11,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
+import fastmcp
 from fastmcp import FastMCP
 from mcp.types import Icon
 from starlette.requests import Request
@@ -196,6 +197,11 @@ async def lifespan(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
         if confluence_client:
             await confluence_client.close()
 
+
+# Tool/prompt/resource lists are fixed at startup and there are no resource
+# subscriptions, so do not advertise listChanged/subscribe or hold subscriptions/listen
+# streams open (fastmcp >= 4.2.5 enables this by default). Read during FastMCP(...).
+fastmcp.settings.enable_subscriptions_listen = False
 
 mcp = FastMCP(
     name="Atlassian Extended MCP Server",

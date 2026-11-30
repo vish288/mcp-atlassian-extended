@@ -18,6 +18,10 @@ capacity planning. Built on FastMCP + httpx + Pydantic.
   warning.
 - The server uses no roots, sampling, logging, elicitation, or resource subscriptions.
   The 2026-07-28 deprecations do not affect it.
+- The server disables `subscriptions/listen` (`fastmcp.settings.enable_subscriptions_listen
+  = False` before the `FastMCP(...)` constructor; fastmcp >= 4.2.5 enables it by default) and
+  advertises `listChanged` and `resources.subscribe` as `false`, because its lists never
+  change after startup. Keep that line when touching the constructor.
 - Built on FastMCP 4.x and the MCP Python SDK 2.x.
 
 ## Observability
