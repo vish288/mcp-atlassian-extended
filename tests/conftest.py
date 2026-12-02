@@ -45,6 +45,14 @@ def _reset_injected_configs():
     servers._injected_configs = None
 
 
+@pytest.fixture(autouse=True)
+def _no_ambient_tool_filters(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A developer's exported ``MCP_TOOLS`` / ``MCP_EXCLUDE_TOOLS`` must not narrow the
+    tool listing a test asserts on."""
+    monkeypatch.delenv("MCP_TOOLS", raising=False)
+    monkeypatch.delenv("MCP_EXCLUDE_TOOLS", raising=False)
+
+
 def _make_mcp(*, read_only: bool = False, download_dir: str = "") -> tuple[FastMCP, Any]:
     """Return the server with its lifespan swapped for one yielding test clients."""
     jira_config = JiraConfig(

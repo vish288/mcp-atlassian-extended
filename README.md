@@ -223,6 +223,8 @@ All Confluence calendar tools require the **Team Calendars** add-on
 | `MCP_READ_ONLY` | `false` | Shared name across the mcp-* servers. Any value other than `false`/`0`/`no`/`off`/empty locks the server read-only: the 10 write tools and write-workflow prompts are not listed, and nothing can turn it back off at runtime |
 | `ATLASSIAN_READ_ONLY` | `false` | Per-server alias for `MCP_READ_ONLY`; either one locks the server read-only. `--read-only` can only raise the lock |
 | `MCP_TOOLSETS` | all | Comma list of tool groups to expose (see Toolsets); unset or `all` lists every tool. `MCP_READ_ONLY` still applies after the selection |
+| `MCP_TOOLS` | - | Comma list of tool names to expose, as in `tools/list` (see Toolsets); applied after `MCP_TOOLSETS`. Unset lists every tool the toolsets allow |
+| `MCP_EXCLUDE_TOOLS` | - | Comma list of tool names to hide, as in `tools/list` (see Toolsets); applied after `MCP_TOOLSETS` and `MCP_TOOLS` |
 | `ATLASSIAN_HTTP_BEARER_TOKEN` | - | Bearer token (min 16 chars) required to bind an HTTP transport to a non-loopback host; clients send `Authorization: Bearer <token>` |
 | `ATLASSIAN_UPLOAD_DIR` | working directory | Only files under this directory may be uploaded (`jira_upload_attachment`). A relative value is resolved against the working directory. |
 | `ATLASSIAN_DOWNLOAD_DIR` | `./atlassian-downloads` | Where `jira_download_attachment` writes. Created on first download. |
@@ -252,6 +254,31 @@ tool. Names are lowercase and comma-separated; an unknown name exits 2 with the 
 ```bash
 MCP_TOOLSETS=issues,agile uvx mcp-atlassian-extended   # ticket and sprint work only
 uvx mcp-atlassian-extended --toolsets calendars        # Confluence calendars and time off
+```
+
+Resources and prompts are unaffected by the selection.
+
+#### Individual tools
+
+For a finer cut, `MCP_TOOLS` (or `--tools`) keeps only the named tools and `MCP_EXCLUDE_TOOLS`
+(or `--exclude-tools`) hides the named ones. Both take comma-separated names exactly as they
+appear in `tools/list` (whitespace around a name is ignored; names are case-sensitive; unset or
+empty means no filtering). The steps run in this order, each narrowing the last:
+
+1. the tools the `MCP_TOOLSETS` selection allows (all when unset);
+2. if `MCP_TOOLS` is set, only those names;
+3. minus every name in `MCP_EXCLUDE_TOOLS`;
+4. `MCP_READ_ONLY` then hides the write tools of each read-only product, whatever the lists say.
+
+A valid name that an earlier step already removed has no effect and is not an error. An unknown
+name in either list, or a selection that leaves no tools (read-only counted), exits 2 with one
+line naming the problem.
+
+```bash
+# Agile group without the write tool: 7 tools
+MCP_TOOLSETS=agile MCP_EXCLUDE_TOOLS=jira_move_to_sprint uvx mcp-atlassian-extended
+# Exactly two tools
+MCP_TOOLS=jira_get_board,jira_backlog uvx mcp-atlassian-extended
 ```
 
 ## Compatibility

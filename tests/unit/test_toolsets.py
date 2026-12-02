@@ -19,13 +19,16 @@ import pytest
 from click.testing import CliRunner
 from fastmcp import Client
 
-from mcp_atlassian_extended import main
+from mcp_atlassian_extended import main, servers
+from mcp_atlassian_extended.config import ConfluenceConfig, JiraConfig
 from mcp_atlassian_extended.servers import (
     CORE_TAGS,
     TOOLSET_GROUPS,
+    ToolSelectionError,
     UnknownToolsetError,
     mcp,
     parse_toolsets,
+    validate_tool_selection,
 )
 
 # Non-domain tags every tool carries; the remainder is its one domain tag.
@@ -47,10 +50,16 @@ _PROMPTS = 5
 
 
 async def _boot(
-    monkeypatch, toolsets: str | None, *, read_only: bool = False
+    monkeypatch,
+    toolsets: str | None,
+    *,
+    read_only: bool = False,
+    tools: str | None = None,
+    exclude: str | None = None,
 ) -> tuple[set[str], int, int]:
-    """Boot ``mcp`` through a real client with the given MCP_TOOLSETS / MCP_READ_ONLY env and
-    return (tool names, resource count, prompt count), restoring visibility afterwards."""
+    """Boot ``mcp`` through a real client with the given MCP_TOOLSETS / MCP_TOOLS /
+    MCP_EXCLUDE_TOOLS / MCP_READ_ONLY env and return (tool names, resource count, prompt
+    count), restoring visibility afterwards."""
     monkeypatch.setenv("JIRA_URL", "https://jira.example.com")
     monkeypatch.setenv("JIRA_PAT", "t")
     monkeypatch.setenv("CONFLUENCE_URL", "https://confluence.example.com")
@@ -60,6 +69,10 @@ async def _boot(
     monkeypatch.delenv("MCP_TOOLSETS", raising=False)
     if toolsets is not None:
         monkeypatch.setenv("MCP_TOOLSETS", toolsets)
+    if tools is not None:
+        monkeypatch.setenv("MCP_TOOLS", tools)
+    if exclude is not None:
+        monkeypatch.setenv("MCP_EXCLUDE_TOOLS", exclude)
     if read_only:
         monkeypatch.setenv("MCP_READ_ONLY", "true")
     tx = len(mcp._transforms)
@@ -179,3 +192,215 @@ def test_cli_unknown_toolset_exits_2():
     assert result.exit_code == 2
     assert "bogus" in result.output
     assert "issues" in result.output
+
+
+# ── MCP_TOOLS / MCP_EXCLUDE_TOOLS: filtering by tool name ─────────────────────
+#
+# Order: the MCP_TOOLSETS selection, narrowed to MCP_TOOLS when set, minus MCP_EXCLUDE_TOOLS;
+# the read-only lock still hides write tools last. A valid name the earlier steps already
+# removed has no effect. An unknown name, or a selection that lists no tool, exits 2.
+# Read-only is per product (Jira / Confluence), so "no tools" counts only what the lock
+# hides for the products that are actually locked.
+
+_GET_BOARD, _BACKLOG, _CREATE_ISSUE = "jira_get_board", "jira_backlog", "jira_create_issue"
+_SEARCH_USERS, _LIST_CALENDARS = "jira_search_users", "confluence_list_calendars"
+
+
+async def test_tools_include_only(monkeypatch):
+    tools, res, prm = await _boot(monkeypatch, None, tools=f" {_GET_BOARD} , {_BACKLOG} ,")
+    assert tools == {_GET_BOARD, _BACKLOG}
+    assert (res, prm) == (_RESOURCES, _PROMPTS)
+
+
+async def test_exclude_only(monkeypatch):
+    tools, res, prm = await _boot(monkeypatch, None, exclude=f"{_GET_BOARD}, {_CREATE_ISSUE}")
+    assert len(tools) == _ALL_TOOLS - 2
+    assert not tools & {_GET_BOARD, _CREATE_ISSUE}
+    assert (res, prm) == (_RESOURCES, _PROMPTS)
+
+
+async def test_include_and_exclude_exclude_wins(monkeypatch):
+    tools, _, _ = await _boot(
+        monkeypatch,
+        None,
+        tools=f"{_GET_BOARD},{_BACKLOG},{_CREATE_ISSUE}",
+        exclude=f"{_BACKLOG},{_CREATE_ISSUE}",
+    )
+    assert tools == {_GET_BOARD}
+
+
+async def test_tools_narrow_toolsets_to_the_intersection(monkeypatch):
+    """_CREATE_ISSUE is valid but outside `agile`, so it has no effect (not an error); the
+    always-on `core` tools stay selectable by name."""
+    tools, res, prm = await _boot(
+        monkeypatch, "agile", tools=f"{_GET_BOARD},{_SEARCH_USERS},{_CREATE_ISSUE}"
+    )
+    assert tools == {_GET_BOARD, _SEARCH_USERS}
+    assert (res, prm) == (_RESOURCES, _PROMPTS)
+
+
+async def test_exclude_trims_toolsets(monkeypatch):
+    tools, _, _ = await _boot(monkeypatch, "issues", exclude=f"{_CREATE_ISSUE},{_GET_BOARD}")
+    assert len(tools) == _EXPECTED["issues"][0] - 1
+    assert _CREATE_ISSUE not in tools
+
+
+async def test_tools_with_read_only_still_hides_writes(monkeypatch):
+    tools, _, _ = await _boot(
+        monkeypatch, None, tools=f"{_GET_BOARD},{_CREATE_ISSUE}", read_only=True
+    )
+    assert tools == {_GET_BOARD}
+
+
+async def _boot_with_configs(monkeypatch, *, jira_ro: bool, confluence_ro: bool, tools: str):
+    """Boot the real lifespan with per-product read-only flags, MCP_TOOLS set; return names."""
+    monkeypatch.setenv("MCP_TOOLS", tools)
+    servers.configure(
+        JiraConfig(url="https://j.example.com", token="t", read_only=jira_ro),
+        ConfluenceConfig(url="https://c.example.com", token="t", read_only=confluence_ro),
+    )
+    tx = len(mcp._transforms)
+    instructions = mcp.instructions
+    try:
+        async with Client(mcp) as client:
+            return {t.name for t in await client.list_tools()}
+    finally:
+        del mcp._transforms[tx:]
+        mcp.instructions = instructions
+
+
+async def test_jira_read_only_hides_jira_writes_from_the_selection(monkeypatch):
+    names = await _boot_with_configs(
+        monkeypatch,
+        jira_ro=True,
+        confluence_ro=False,
+        tools=f"{_CREATE_ISSUE},{_GET_BOARD},{_LIST_CALENDARS}",
+    )
+    assert names == {_GET_BOARD, _LIST_CALENDARS}
+
+
+async def test_confluence_only_read_only_hides_no_selected_tool(monkeypatch):
+    """All write tools are Jira's, so a Confluence-only lock leaves the selection intact."""
+    names = await _boot_with_configs(
+        monkeypatch,
+        jira_ro=False,
+        confluence_ro=True,
+        tools=f"{_CREATE_ISSUE},{_LIST_CALENDARS}",
+    )
+    assert names == {_CREATE_ISSUE, _LIST_CALENDARS}
+
+
+async def test_lifespan_reentered_keeps_write_tools_hidden(monkeypatch):
+    """Entering the lifespan twice on the same server object, read-only on, with a write
+    tool named in MCP_TOOLS: the second entry re-runs the allowlist, and the lock must be
+    re-appended after it so the write tool stays out of the listing."""
+    monkeypatch.setenv("MCP_TOOLS", f"{_GET_BOARD},{_CREATE_ISSUE}")
+    monkeypatch.setenv("MCP_READ_ONLY", "true")
+    monkeypatch.setenv("JIRA_URL", "https://jira.example.com")
+    monkeypatch.setenv("JIRA_PAT", "t")
+    tx = len(mcp._transforms)
+    instructions = mcp.instructions
+    try:
+        async with Client(mcp) as first:
+            assert {t.name for t in await first.list_tools()} == {_GET_BOARD}
+        async with Client(mcp) as second:
+            assert {t.name for t in await second.list_tools()} == {_GET_BOARD}
+        assert mcp.instructions.count("locked read-only") == 1
+    finally:
+        del mcp._transforms[tx:]
+        mcp.instructions = instructions
+
+
+async def test_blank_name_lists_change_nothing(monkeypatch):
+    """Unset, empty and separator-only values: every tool listed, in the same order."""
+    names = []
+    for tools_env, exclude_env in [(None, None), ("", ""), ("  ", " , ")]:
+        monkeypatch.setenv("JIRA_URL", "https://jira.example.com")
+        monkeypatch.setenv("JIRA_PAT", "t")
+        monkeypatch.setenv("CONFLUENCE_URL", "https://confluence.example.com")
+        monkeypatch.setenv("CONFLUENCE_PAT", "t")
+        for var, value in (("MCP_TOOLS", tools_env), ("MCP_EXCLUDE_TOOLS", exclude_env)):
+            if value is None:
+                monkeypatch.delenv(var, raising=False)
+            else:
+                monkeypatch.setenv(var, value)
+        tx = len(mcp._transforms)
+        try:
+            async with Client(mcp) as client:
+                names.append([t.name for t in await client.list_tools()])
+        finally:
+            del mcp._transforms[tx:]
+    assert len(names[0]) == _ALL_TOOLS
+    assert names[0] == names[1] == names[2]
+
+
+@pytest.mark.parametrize(
+    ("include", "exclude", "bad"),
+    [("jira_nope", None, "jira_nope"), (None, f"{_GET_BOARD}, jira_gone", "jira_gone")],
+)
+async def test_validate_unknown_name_raises_naming_it(include, exclude, bad):
+    with pytest.raises(ToolSelectionError) as exc:
+        validate_tool_selection(
+            await mcp._list_tools(), None, include, exclude, read_only_products=()
+        )
+    assert bad in str(exc.value)
+    assert _GET_BOARD not in str(exc.value)
+
+
+async def test_validate_case_sensitive():
+    with pytest.raises(ToolSelectionError, match="Jira_Get_Board"):
+        validate_tool_selection(
+            await mcp._list_tools(), None, "Jira_Get_Board", None, read_only_products=()
+        )
+
+
+async def test_validate_empty_selection_raises():
+    tools = await mcp._list_tools()
+    every = ",".join(t.name for t in tools)
+    for kwargs in (
+        {"toolsets": "issues", "include": _GET_BOARD, "exclude": None, "read_only_products": ()},
+        {"toolsets": None, "include": None, "exclude": every, "read_only_products": ()},
+        {
+            "toolsets": None,
+            "include": _CREATE_ISSUE,
+            "exclude": None,
+            "read_only_products": ("jira",),
+        },
+    ):
+        with pytest.raises(ToolSelectionError, match="no tools"):
+            validate_tool_selection(tools, **kwargs)
+
+
+async def test_validate_counts_read_only_per_product():
+    """A write tool only vanishes when its own product is locked."""
+    tools = await mcp._list_tools()
+    validate_tool_selection(tools, None, _CREATE_ISSUE, None, read_only_products=("confluence",))
+    with pytest.raises(ToolSelectionError, match="no tools"):
+        validate_tool_selection(tools, None, _CREATE_ISSUE, None, read_only_products=("jira",))
+
+
+async def test_validate_valid_selection_passes():
+    validate_tool_selection(
+        await mcp._list_tools(),
+        "agile",
+        f"{_GET_BOARD},{_CREATE_ISSUE}",
+        None,
+        read_only_products=("jira", "confluence"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (["--tools", f"{_GET_BOARD},bogus_tool"], "bogus_tool"),
+        (["--exclude-tools", "other_bogus"], "other_bogus"),
+        (["--toolsets", "issues", "--tools", _GET_BOARD], "no tools"),
+        (["--read-only", "--tools", _CREATE_ISSUE], "no tools"),
+    ],
+)
+def test_cli_bad_tool_selection_exits_2(argv, expected):
+    env = {"JIRA_URL": "https://jira.example.com", "JIRA_TOKEN": "t"}
+    with patch.dict("os.environ", env, clear=False):
+        result = CliRunner().invoke(main, argv)
+    assert result.exit_code == 2
+    assert expected in result.output

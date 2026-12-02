@@ -233,6 +233,20 @@ the lifespan before `_lock_read_only`. A test asserts every tool's one domain ta
 exactly one group or `core`. `jira_backlog` is tagged `agile` (a sprint/backlog read), not
 `metadata`, so it is part of the `agile` group.
 
+`MCP_TOOLS` / `--tools` (include) and `MCP_EXCLUDE_TOOLS` / `--exclude-tools` (exclude) filter by
+tool name, exactly as in `tools/list` (comma-separated, whitespace ignored, case-sensitive; unset
+or empty means no filtering and an unchanged listing). Order: the `MCP_TOOLSETS` allowlist,
+intersected with `MCP_TOOLS` (one `enable(tags=..., names=..., only=True)` carries both criteria),
+then `disable(names=...)` for `MCP_EXCLUDE_TOOLS`, then the read-only lock. All of it lives in
+`_apply_toolsets`. `validate_tool_selection` (CLI before `run_async`, and the lifespan) rejects an
+unknown name in either list and a selection that leaves no tool listed; both exit 2
+(`ToolSelectionError`). Read-only is per product, so the "no tools" count only drops the write
+tools of the products locked (`read_only_products(jira_config, confluence_config)`); a
+Confluence-only lock hides nothing. A valid name already removed by the toolsets or read-only
+selection is not an error. `_lock_read_only` appends its `disable` on every lifespan entry (only
+the instructions text is guarded against duplication), so a re-entered lifespan keeps the lock
+after the allowlist.
+
 ### Upstream APIs
 
 - Jira issues, attachments, users, projects, fields, versions: `/rest/api/2/…`
@@ -310,6 +324,8 @@ bodies use `$name` placeholders. An unmatched `$` stays intact and does not rais
 | `MCP_READ_ONLY` | Same as `ATLASSIAN_READ_ONLY`; shared name across the mcp-* servers. Either being truthy locks read-only; nothing unlocks it at runtime |
 | `ATLASSIAN_READ_ONLY` | Truthy (anything but `false`/`0`/`no`/`off`/empty) locks writes; read by both configs |
 | `MCP_TOOLSETS` | Comma list of tool groups (`issues`, `agile`, `release`, `calendars`); unset or `all` lists every tool. `core` (users + metadata) is always included. Validated at startup (unknown name exits 2); `MCP_READ_ONLY` applies after the selection |
+| `MCP_TOOLS` | Comma list of tool names to keep, as in `tools/list`; narrows the `MCP_TOOLSETS` selection (`--tools`). Unknown name exits 2 |
+| `MCP_EXCLUDE_TOOLS` | Comma list of tool names to drop, applied after `MCP_TOOLSETS` and `MCP_TOOLS` (`--exclude-tools`). Unknown name, or a selection that leaves no tools, exits 2 |
 | `ATLASSIAN_UPLOAD_DIR` | Upload root for `jira_upload_attachment`; default the working directory. Relative values resolve against cwd |
 | `ATLASSIAN_DOWNLOAD_DIR` | Download directory for `jira_download_attachment`; default `./atlassian-downloads/`, created on first use |
 
