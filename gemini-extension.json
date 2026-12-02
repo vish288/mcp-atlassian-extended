@@ -1,12 +1,12 @@
 {
   "name": "mcp-atlassian-extended",
-  "version": "0.21.3",
+  "version": "0.22.0",
   "description": "Jira/Confluence MCP server (MCP 2026-07-28): sprints, boards, attachments; writes or read-only",
   "mcpServers": {
     "mcp-atlassian-extended": {
       "command": "uvx",
       "args": [
-        "mcp-atlassian-extended@0.21.3"
+        "mcp-atlassian-extended@0.22.0"
       ]
     }
   },

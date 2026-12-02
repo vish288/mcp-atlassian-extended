@@ -7,7 +7,7 @@
     "url": "https://github.com/vish288/mcp-atlassian-extended",
     "source": "github"
   },
-  "version": "0.21.3",
+  "version": "0.22.0",
   "websiteUrl": "https://vish288.github.io/mcp-install?server=mcp-atlassian-extended",
   "icons": [
     {
@@ -22,7 +22,7 @@
     {
       "registryType": "pypi",
       "identifier": "mcp-atlassian-extended",
-      "version": "0.21.3",
+      "version": "0.22.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -151,7 +151,7 @@
     },
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/vish288/mcp-atlassian-extended:0.21.3",
+      "identifier": "ghcr.io/vish288/mcp-atlassian-extended:0.22.0",
       "transport": {
         "type": "stdio"
       },

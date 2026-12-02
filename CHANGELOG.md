@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.22.0] - 2026-12-02
+
+### Features
+- feat(config): filter tools by name with MCP_TOOLS and MCP_EXCLUDE_TOOLS (884950e)
+
+
 ## [0.21.3] - 2026-11-30
 
 ### Bug Fixes
